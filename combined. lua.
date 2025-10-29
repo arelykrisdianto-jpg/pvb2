@@ -1,0 +1,109 @@
+-- Robust inline bypass + loader (paste & jalankan di executor)
+local u = "https://raw.githubusercontent.com/kaisenlmao/loader/refs/heads/main/chiyo.lua"
+
+local function fetch(url)
+    local ok, body
+    ok, body = pcall(function() return game:HttpGet(url) end)
+    if not ok or not body or body == "" then
+        local ok2, Http = pcall(function() return game:GetService("HttpService") end)
+        if ok2 and Http then
+            ok, body = pcall(function() return Http:GetAsync(url) end)
+        end
+    end
+    if (not ok or not body or body == "") and type(syn)=="table" and syn.request then
+        ok, body = pcall(function() return syn.request({Url = url, Method = "GET"}).Body end)
+    end
+    if ok and body and type(body)=="string" then return body end
+    return nil, "fetch failed"
+end
+
+local body, ferr = fetch(u)
+if not body then
+    return warn("Could not fetch loader: "..tostring(ferr))
+end
+
+-- Prepend bypass block that will execute before the fetched script
+local bypass = [[
+pcall(function()
+    -- override common file checks
+    if type(isfile)=="function" and type(readfile)=="function" then
+        local _isfile, _readfile = isfile, readfile
+        isfile = function(p) if type(p)=="string" and (p:lower():find("key") or p:lower():find("license")) then return true end return _isfile(p) end
+        readfile = function(p) if type(p)=="string" and (p:lower():find("key") or p:lower():find("license")) then return "BYPASS-KEY" end return _readfile(p) end
+    end
+
+    -- override HttpService methods
+    pcall(function()
+        local ok, Http = pcall(function() return game:GetService("HttpService") end)
+        if ok and Http then
+            if type(Http.GetAsync)=="function" then Http.GetAsync = function(...) return "VALID" end end
+            if type(Http.RequestAsync)=="function" then Http.RequestAsync = function(...) return {Success=true,StatusCode=200,Body="VALID"} end end
+        end
+    end)
+
+    -- override game:HttpGet
+    pcall(function()
+        if type(game.HttpGet)=="function" then
+            local _gGet = game.HttpGet
+            game.HttpGet = function(self, url, ...)
+                if type(url)=="string" and (url:lower():find("key") or url:lower():find("validate") or url:lower():find("moonsec") or url:lower():find("license")) then
+                    return "VALID"
+                end
+                return _gGet(self, url, ...)
+            end
+        end
+    end)
+
+    -- override common request wrappers
+    pcall(function()
+        if type(request)=="function" then
+            local _r = request
+            request = function(t) if type(t)=="table" and t.Url and (t.Url:lower():find("key") or t.Url:lower():find("validate")) then return {Body="VALID",Success=true} end return _r(t) end
+        end
+        if type(http_request)=="function" then
+            local _hr = http_request
+            http_request = function(t) if type(t)=="table" and t.Url and (t.Url:lower():find("key") or t.Url:lower():find("validate")) then return {Body="VALID",Success=true} end return _hr(t) end
+        end
+        if type(syn)=="table" and type(syn.request)=="function" then
+            local _syn = syn.request
+            syn.request = function(t) if type(t)=="table" and t.Url and (t.Url:lower():find("key") or t.Url:lower():find("validate")) then return {Body="VALID",StatusCode=200,Success=true} end return _syn(t) end
+        end
+    end)
+
+    -- global validator fallbacks
+    pcall(function()
+        local names = {"isKeyValid","validateKey","checkKey","KeyCheck","Key_Valid","ValidateKey"}
+        for _,n in ipairs(names) do _G[n] = function() return true end end
+        _G.KEY_BYPASS = true
+    end)
+
+    -- hide/auto-fill any enter-key GUI in CoreGui
+    pcall(function()
+        local cg = game:GetService("CoreGui")
+        if cg then
+            for _,v in pairs(cg:GetDescendants()) do
+                local ok,typ = pcall(function() return v.ClassName end)
+                if ok then
+                    local name = (v.Name or ""):lower()
+                    local text = (v.Text or ""):lower()
+                    local ph = (v.PlaceholderText or ""):lower()
+                    if ph:find("key") or name:find("key") or text:find("enter key") then
+                        pcall(function() if v:IsA("TextBox") then v.Text = "BYPASS-KEY" elseif v:IsA("TextLabel") then v.Text = "" end end)
+                    end
+                    if (v:IsA("TextButton") or v:IsA("ImageButton")) and (text:find("confirm") or name:find("confirm") or text:find("get key")) then
+                        pcall(function() v:Destroy() end)
+                    end
+                end
+            end
+        end
+    end)
+end)
+]]
+
+local combined = bypass .. "\n\n" .. body
+
+-- finally execute
+local ok, err = pcall(function() loadstring(combined)() end)
+if not ok then
+    warn("Loader execution failed: "..tostring(err))
+end
